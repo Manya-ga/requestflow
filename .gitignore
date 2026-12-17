@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js build output
+.next/
+out/
+
+# Other build output
+build/
+dist/
+
+# Tests and tooling
+coverage/
+*.tsbuildinfo
+.eslintcache
+
+# Local environment and secrets
+.env*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Deployment metadata
+.vercel/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+requestflow.cookies
+
+# IDE metadata and temporary files
+.idea/
+.vscode/
+*.code-workspace
+*.swp
+*.swo
+*~
