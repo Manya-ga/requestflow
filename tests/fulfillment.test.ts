@@ -14,8 +14,8 @@ const handler = userStore.get("handler-1")!;
 const otherHandler = userStore.get("handler-2")!;
 const admin = userStore.get("admin-1")!;
 const input = { title: "Equipment request", description: "Please provide equipment for the new team.", assignedManagerId: manager.id, departmentId: "dept-operations" };
-function apiRequest(userId?: string, body: unknown = {}, method = "POST") {
-  const session = userId ? createDemoSession(userId) : null;
+async function apiRequest(userId?: string, body: unknown = {}, method = "POST") {
+  const session = userId ? await createDemoSession(userId) : null;
   return new Request("http://localhost/api/requests/test/fulfillment", { method, headers: { origin: "http://localhost", "content-type": "application/json", ...(session ? { cookie: `${SESSION_COOKIE_NAME}=${session.id}`, "x-csrf-token": session.csrfToken } : {}) }, ...(method === "GET" ? {} : { body: JSON.stringify(body) }) });
 }
 function approvedRequest() {
@@ -73,14 +73,14 @@ describe("department fulfillment lifecycle", () => {
   });
   it("protects messaging and fulfillment endpoints against unauthenticated and unrelated users", async () => {
     const row = approvedRequest();
-    expect((await updateFulfillment(apiRequest(undefined, { action: "accept" }), row.id)).status).toBe(401);
-    expect((await getMessages(apiRequest("handler-2"), row.id)).status).toBe(403);
-    expect((await assignHandler(apiRequest("creator-1", { handlerId: "handler-4" }), row.id)).status).toBe(403);
+    expect((await updateFulfillment(await apiRequest(undefined, { action: "accept" }), row.id)).status).toBe(401);
+    expect((await getMessages(await apiRequest("handler-2"), row.id)).status).toBe(403);
+    expect((await assignHandler(await apiRequest("creator-1", { handlerId: "handler-4" }), row.id)).status).toBe(403);
     expect(() => collaborationService.addMessage(otherHandler, row.id, "Not assigned.")).toThrow(/assigned Department Handler/i);
     const sent = collaborationService.addMessage(handler, row.id, "Delivery is scheduled.");
     expect(sent.messages.at(-1)).toMatchObject({ senderId: handler.id, content: "Delivery is scheduled." });
     expect(() => collaborationService.addMessage(admin, row.id, "Admin reply")).not.toThrow();
-    const response = await getMessages(apiRequest("creator-1", undefined, "GET"), row.id);
+    const response = await getMessages(await apiRequest("creator-1", undefined, "GET"), row.id);
     expect(response.status).toBe(200);
     const history = (await response.json()).data;
     expect(history.some((message: { senderId: string }) => message.senderId === handler.id)).toBe(true);

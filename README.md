@@ -18,7 +18,7 @@ RequestFlow is a full-stack company request routing and review application. Empl
 
 ## Technology
 
-Next.js App Router and Route Handlers, TypeScript, React, Tailwind CSS, Zod, Vitest, and Node.js in-memory Maps. The app requires no paid services or external database.
+Next.js App Router and Route Handlers, TypeScript, React, Tailwind CSS, Zod, Vitest, PostgreSQL (`pg`) for persistent production sessions, and in-memory Maps for demo business records.
 
 ## Install and run
 
@@ -33,11 +33,23 @@ Open [http://localhost:3000](http://localhost:3000). The root route opens the pr
 
 ## Deployment environment configuration
 
-RequestFlow currently requires no application environment variables. `.env.example` therefore contains explanatory comments only and no credentials. A deployment platform should set `NODE_ENV=production` through its standard runtime configuration; the app uses this to mark the HTTP-only session cookie `Secure`. Do not put session IDs, CSRF tokens, passwords, or other secrets in `NEXT_PUBLIC_*` variables. The demo session registry is in memory and is not a durable production session store.
+Production requires two server-only environment variables:
+
+- `DATABASE_URL`: PostgreSQL connection string. Use the provider's pooled connection URL with TLS enabled (for example, a Neon pooled URL with `sslmode=require`).
+- `REQUESTFLOW_DEMO_PASSWORD`: a strong shared demo password. It is not an individual identity credential and must not be exposed in client-side variables.
+
+For local development, copy `.env.example` to `.env.local`, create a local PostgreSQL database (or use a development database), apply `db/schema.sql`, and set a private demo password. `NODE_ENV` is set by Next.js/Vercel; do not override it. Production uses PostgreSQL for session records; local development uses a process-local store unless `NODE_ENV=production`. Never use a `NEXT_PUBLIC_` prefix for either value. Configure the values in Vercel Project Settings → Environment Variables for each environment, then redeploy.
+
+### PostgreSQL session setup
+
+1. Create a PostgreSQL database using a provider such as Neon or Supabase. Copy its **pooled** connection string and ensure SSL/TLS is enabled.
+2. Run the SQL in `db/schema.sql` once against that database. It creates the `requestflow_sessions` table and expiry index; it does not create tables for business records.
+3. In Vercel, open the project’s **Settings → Environment Variables**. Add `DATABASE_URL` with the pooled PostgreSQL URL and `REQUESTFLOW_DEMO_PASSWORD` with a long random shared demo password. Scope them to Production and Preview as needed. Keep both server-side, and never prefix them with `NEXT_PUBLIC_`.
+4. Redeploy after saving the variables. Verify sign-in, refresh `/dashboard`, and sign out. A missing/unavailable database returns a safe 503 rather than silently falling back to an instance-local production session.
 
 ## Demo accounts
 
-All seeded demo users use `RequestFlowDemo2026!`. Added users created by the Admin use the same demo password.
+All seeded demo identities use the shared password configured in `REQUESTFLOW_DEMO_PASSWORD` (or your private local `.env.local`). Admin-created users also use that shared demo password. Do not publish the value.
 
 | Role | Email | User ID | Department |
 |---|---|---|---|
@@ -69,9 +81,9 @@ For compatibility with the earlier demo login, `reviewer@requestflow.demo` also 
 
 ## Security design
 
-The server resolves each opaque session cookie against its session registry and retrieves the current role from the server-side user registry. The browser cannot choose its own identity or role. All mutating API routes require same-origin validation and a session-bound CSRF token. Zod schemas reject unexpected payload fields. Admin-only APIs enforce Admin role; manager decisions enforce the request's actual `assignedManagerId`; Creator operations enforce ownership.
+The server resolves each opaque session cookie against the session registry and retrieves the current role from the server-side user registry. In production the registry is PostgreSQL: it stores only a SHA-256 hash of the random cookie token, along with user ID, CSRF token, and expiration. Logout deletes the session row. Cookies are HttpOnly, SameSite=Lax, path `/`, expire after 30 minutes, and include Secure in production. The browser cannot choose its own identity or role. All mutating API routes require same-origin validation and a session-bound CSRF token. Zod schemas reject unexpected payload fields. Admin-only APIs enforce Admin role; manager decisions enforce the request's actual `assignedManagerId`; Creator operations enforce ownership.
 
-This demo does not provide production identity management, individual password provisioning/reset, rate limiting, durable sessions, or a trusted identity provider. The shared public demo password is for local assessment only. Replace the demo login before production use.
+This is demo authentication, not production identity management. It uses one shared demo password for seeded accounts, does not provide individual password provisioning/reset, rate limiting, or an external identity provider. Session persistence is provided by PostgreSQL in production, but users, departments, requests, conversations, notifications, and histories remain in memory. Those business records are not shared reliably across Vercel instances and can reset on restart; move all business stores to a durable database before relying on this app for real workflows.
 
 ## API
 
@@ -111,7 +123,7 @@ Example login:
 curl -X POST http://localhost:3000/api/auth/login \
   -H 'Origin: http://localhost:3000' -H 'content-type: application/json' \
   -c requestflow.cookies \
-  -d '{"email":"creator@requestflow.demo","password":"RequestFlowDemo2026!"}'
+  -d '{"email":"creator@requestflow.demo","password":"<your REQUESTFLOW_DEMO_PASSWORD>"}'
 ~~~
 
 Use `data.csrfToken` from the response, plus the cookie and matching Origin, when creating a routed request:
@@ -147,8 +159,8 @@ Tests cover authentication, CSRF, transitions, input validation, Creator ownersh
 
 ## Limitations and assumptions
 
-- Users, departments, requests, conversations, notifications, history, and sessions live in process memory. **All of this data resets when the server restarts.**
-- Data is not shared between server processes or instances; the compare-and-set guard only protects single-process writes.
+- Users, departments, requests, conversations, notifications, and histories live in process memory. **These business records reset when the server restarts and are not shared reliably between Vercel instances.** Production session records are stored persistently in PostgreSQL.
+- Request data is not shared between server processes or instances; the compare-and-set guard only protects single-process writes.
 - Added demo accounts use the same shared demo password; no invitation email or email/push delivery exists.
 - A request's Manager must be active, have the Reviewer role, and belong to the selected department. The Handler must be active and belong to the request department.
 - Manager routing is allowed after approval. Admin may reassign Managers before fulfillment and Handlers while a request is approved, processing, or on hold. Fulfilled and Cancelled requests are terminal.

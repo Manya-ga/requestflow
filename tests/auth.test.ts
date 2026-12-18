@@ -33,31 +33,31 @@ describe("credential login and server-validated sessions", () => {
     expect(verifyDemoCredentials("reviewer@requestflow.demo", "wrong")).toBeNull();
   });
   it("rejects missing and invalid sessions and does not accept x-user-id", async () => {
-    expect(getAuthenticatedSession(request())).toBeNull();
-    expect(getAuthenticatedSession(request(SESSION_COOKIE_NAME + "=invalid"))).toBeNull();
+    expect(await getAuthenticatedSession(request())).toBeNull();
+    expect(await getAuthenticatedSession(request(SESSION_COOKIE_NAME + "=invalid"))).toBeNull();
     expect((await getCurrentSession(request())).status).toBe(401);
     expect((await listRequests(request(undefined))).status).toBe(401);
-    expect(getAuthenticatedSession(new Request("http://localhost/api/auth/session", { headers: { "x-user-id": "creator-1" } }))).toBeNull();
+    expect(await getAuthenticatedSession(new Request("http://localhost/api/auth/session", { headers: { "x-user-id": "creator-1" } }))).toBeNull();
   });
-  it("ignores forged x-user-id when the session is valid", () => {
-    const session = createDemoSession("creator-1")!;
+  it("ignores forged x-user-id when the session is valid", async () => {
+    const session = (await createDemoSession("creator-1"))!;
     const forged = new Request("http://localhost/api/auth/session", { headers: { cookie: SESSION_COOKIE_NAME + "=" + session.id, "x-user-id": "reviewer-1" } });
-    expect(getAuthenticatedSession(forged)?.user.role).toBe("CREATOR");
+    expect((await getAuthenticatedSession(forged))?.user.role).toBe("CREATOR");
   });
-  it("requires a matching origin and session-bound CSRF token", () => {
-    const session = createDemoSession("creator-1")!;
+  it("requires a matching origin and session-bound CSRF token", async () => {
+    const session = (await createDemoSession("creator-1"))!;
     expect(verifyCsrf(request(SESSION_COOKIE_NAME + "=" + session.id, { origin: "http://localhost", csrf: session.csrfToken }), session)).toBe(true);
     expect(verifyCsrf(request(SESSION_COOKIE_NAME + "=" + session.id, { origin: "http://localhost", csrf: "wrong" }), session)).toBe(false);
     expect(verifyCsrf(request(SESSION_COOKIE_NAME + "=" + session.id, { origin: "https://attacker.example", csrf: session.csrfToken }), session)).toBe(false);
     expect(verifyCsrf(request(sessionCookie(session.id), { csrf: session.csrfToken }), session)).toBe(false);
   });
   it("logout clears the cookie and invalidates the session", async () => {
-    const session = createDemoSession("reviewer-1")!;
+    const session = (await createDemoSession("reviewer-1"))!;
     const cookie = SESSION_COOKIE_NAME + "=" + session.id;
-    const response = logout(request(cookie, { origin: "http://localhost", csrf: session.csrfToken }));
+    const response = await logout(request(cookie, { origin: "http://localhost", csrf: session.csrfToken }));
     expect(response.status).toBe(200);
     expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
-    expect(getAuthenticatedSession(request(cookie))).toBeNull();
+    expect(await getAuthenticatedSession(request(cookie))).toBeNull();
     invalidateSession(session.id);
   });
 });

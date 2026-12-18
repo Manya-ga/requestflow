@@ -1,72 +1,70 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { User } from "./types";
 import { userStore } from "./user-store";
+import { getSessionStore, hashSessionToken, type SessionStore } from "./session-store";
 
 export const SESSION_COOKIE_NAME = "requestflow_session";
 export const SESSION_TTL_SECONDS = 30 * 60;
+const LOCAL_DEMO_PASSWORD = "RequestFlowDemo2026!";
+const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
 
 /** Server registry-backed identity lookup; the browser never chooses a role. */
 export const demoUsers = new Proxy({} as Record<string, User>, { get: (_target, id: string | symbol) => typeof id === "string" ? userStore.get(id) : undefined, ownKeys: () => userStore.list().map((user) => user.id), getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
 
-export const DEMO_PASSWORD = "RequestFlowDemo2026!";
-const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
+export function isDemoPasswordConfigured(): boolean {
+  return Boolean(process.env.REQUESTFLOW_DEMO_PASSWORD) || process.env.NODE_ENV !== "production";
+}
 
 export function verifyDemoCredentials(email: string, password: string): User | null {
   const normalizedEmail = email.trim().toLowerCase();
   const user = userStore.list().find((candidate) => candidate.email?.toLowerCase() === normalizedEmail)
     ?? (normalizedEmail === "reviewer@requestflow.demo" ? userStore.get("reviewer-1") : undefined);
-  const passwordMatches = timingSafeEqual(digest(password), digest(DEMO_PASSWORD));
-  return user && user.active !== false && passwordMatches ? user : null;
+  const expectedPassword = process.env.REQUESTFLOW_DEMO_PASSWORD ?? (process.env.NODE_ENV === "production" ? "" : LOCAL_DEMO_PASSWORD);
+  const passwordMatches = timingSafeEqual(digest(password), digest(expectedPassword));
+  return user && user.active !== false && expectedPassword && passwordMatches ? user : null;
 }
 
-export function getSessionById(id: string | undefined): AuthenticatedSession | null {
+export type AuthenticatedSession = { id: string; user: User; csrfToken: string; expiresAt: number };
+
+type StoredSession = { userId: string; csrfToken: string; expiresAt: number };
+
+/** Creates a random opaque cookie token; only its hash is persisted. */
+export async function createDemoSession(userId: string, store: SessionStore = getSessionStore()): Promise<AuthenticatedSession | null> {
+  const user = userStore.get(userId);
+  if (!user || user.active === false) return null;
+  await store.purgeExpired();
+  const id = randomBytes(32).toString("base64url");
+  const csrfToken = randomBytes(32).toString("base64url");
+  const expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
+  const record: StoredSession = { userId: user.id, csrfToken, expiresAt };
+  await store.save(hashSessionToken(id), record);
+  return { id, user, csrfToken, expiresAt };
+}
+
+/** Resolves every cookie against the selected persistent store and re-resolves the role server-side. */
+export async function getSessionById(id: string | undefined, store: SessionStore = getSessionStore()): Promise<AuthenticatedSession | null> {
   if (!id) return null;
-  const stored = sessions.get(id);
+  const tokenHash = hashSessionToken(id);
+  const stored = await store.get(tokenHash);
   if (!stored) return null;
   if (stored.expiresAt <= Date.now()) {
-    sessions.delete(id);
+    await store.revoke(tokenHash);
     return null;
   }
   const user = userStore.get(stored.userId);
   if (!user || user.active === false) {
-    sessions.delete(id);
+    await store.revoke(tokenHash);
     return null;
   }
   return { id, user, csrfToken: stored.csrfToken, expiresAt: stored.expiresAt };
 }
 
-type StoredSession = { userId: string; csrfToken: string; expiresAt: number };
-export type AuthenticatedSession = { id: string; user: User; csrfToken: string; expiresAt: number };
-const sessionGlobal = globalThis as typeof globalThis & {
-  __requestFlowSessions?: Map<string, StoredSession>;
-};
-const sessions = sessionGlobal.__requestFlowSessions ?? (sessionGlobal.__requestFlowSessions = new Map<string, StoredSession>());
-
-/** Creates a random opaque bearer token and keeps its identity mapping only on the server. */
-export function createDemoSession(userId: string): AuthenticatedSession | null {
-  const user = userStore.get(userId);
-  if (!user || user.active === false) return null;
-  if (!user) return null;
-
-  const now = Date.now();
-  for (const [id, session] of sessions) {
-    if (session.expiresAt <= now) sessions.delete(id);
-  }
-
-  const id = randomBytes(32).toString("base64url");
-  const csrfToken = randomBytes(32).toString("base64url");
-  const expiresAt = now + SESSION_TTL_SECONDS * 1000;
-  sessions.set(id, { userId: user.id, csrfToken, expiresAt });
-  return { id, user, csrfToken, expiresAt };
+export async function getAuthenticatedSession(request: Request, store: SessionStore = getSessionStore()): Promise<AuthenticatedSession | null> {
+  return getSessionById(readCookie(request.headers.get("cookie"), SESSION_COOKIE_NAME) ?? undefined, store);
 }
 
-/** Resolves the cookie against the server registry and rejects expired or revoked sessions. */
-export function getAuthenticatedSession(request: Request): AuthenticatedSession | null {
-  return getSessionById(readCookie(request.headers.get("cookie"), SESSION_COOKIE_NAME) ?? undefined);
-}
-
-export function invalidateSession(sessionId: string): void {
-  sessions.delete(sessionId);
+export async function invalidateSession(sessionId: string, store: SessionStore = getSessionStore()): Promise<void> {
+  await store.revoke(hashSessionToken(sessionId));
 }
 
 /** SameSite cookies are defense-in-depth; require same-origin and a session-bound token as well. */
@@ -82,16 +80,14 @@ export function verifyCsrf(request: Request, session: AuthenticatedSession): boo
 
 export function isSameOrigin(request: Request, origin = request.headers.get("origin")): boolean {
   if (!origin) return false;
-  try {
-    return new URL(origin).origin === new URL(request.url).origin;
-  } catch {
-    return false;
-  }
+  try { return new URL(origin).origin === new URL(request.url).origin; }
+  catch { return false; }
 }
 
 export function sessionCookie(sessionId: string): string {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${SESSION_COOKIE_NAME}=${sessionId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}${secure}`;
+  const expires = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toUTCString();
+  return `${SESSION_COOKIE_NAME}=${sessionId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}; Expires=${expires}${secure}`;
 }
 
 export function expiredSessionCookie(): string {
