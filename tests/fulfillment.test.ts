@@ -58,10 +58,10 @@ describe("department fulfillment lifecycle", () => {
   it("supports accept, progress, hold, resume, fulfillment and receipt with audited history", () => {
     const row = approvedRequest();
     expect(() => fulfillmentService.update(otherHandler, row.id, { action: "accept" })).toThrow(/assigned Department Handler/i);
-    expect(fulfillmentService.update(handler, row.id, { action: "accept" }).status).toBe("PROCESSING");
+    expect(fulfillmentService.update(handler, row.id, { action: "accept" }).status).toBe("IN_PROGRESS");
     fulfillmentService.update(handler, row.id, { action: "progress", note: "Parts have been ordered.", expectedCompletionDate: "2027-01-05" });
     expect(fulfillmentService.update(handler, row.id, { action: "on_hold", reason: "Awaiting supplier delivery" }).status).toBe("ON_HOLD");
-    expect(fulfillmentService.update(handler, row.id, { action: "resume" }).status).toBe("PROCESSING");
+    expect(fulfillmentService.update(handler, row.id, { action: "resume" }).status).toBe("IN_PROGRESS");
     const fulfilled = fulfillmentService.update(handler, row.id, { action: "fulfill", details: "Laptop delivered, asset tag LT-44." });
     expect(fulfilled).toMatchObject({ status: "FULFILLED", completionDetails: "Laptop delivered, asset tag LT-44." });
     expect(() => fulfillmentService.update(handler, row.id, { action: "accept" })).toThrow(/terminal/i);

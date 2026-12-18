@@ -23,7 +23,7 @@ export const fulfillmentService = {
   routeToHandler(actor: User, id: string, input: RouteInput): Request {
     const request = requestStore.get(id);
     if (!request) throw new RequestServiceError("Request not found.", 404);
-    if (actor.role === "REVIEWER") { requireAssignedManager(actor, request); if (request.status !== "APPROVED") throw new RequestServiceError("Managers can forward only approved requests.", 400); } else { requireAdmin(actor); if (!["APPROVED", "PROCESSING", "ON_HOLD"].includes(request.status)) throw new RequestServiceError("Admin can assign a handler only to approved or active fulfillment requests.", 400); }
+    if (actor.role === "REVIEWER") { requireAssignedManager(actor, request); if (!["APPROVED", "ADMIN_APPROVED"].includes(request.status)) throw new RequestServiceError("Managers can forward only Admin-approved requests.", 400); } else { requireAdmin(actor); if (!["APPROVED", "ADMIN_APPROVED", "IN_PROGRESS", "PROCESSING", "ON_HOLD"].includes(request.status)) throw new RequestServiceError("Admin can assign a handler only to approved or active fulfillment requests.", 400); }
     const handler = userStore.get(input.handlerId);
     if (!handler || handler.role !== "DEPARTMENT_HANDLER" || handler.active === false || handler.departmentId !== request.departmentId) throw new RequestServiceError("Choose an active registered Department Handler in the request department.", 400);
     const now = new Date().toISOString();
@@ -39,9 +39,9 @@ export const fulfillmentService = {
     requireAssignedHandler(actor, current);
     let updated: Request;
     if (input.action === "accept") {
-      updated = transition(current, actor.role, "PROCESSING", actor, "Department handler accepted responsibility.");
+      updated = transition(current, actor.role, "IN_PROGRESS", actor, "Department handler accepted responsibility.");
     } else if (input.action === "resume") {
-      updated = transition(current, actor.role, "PROCESSING", actor, "Work resumed.");
+      updated = transition(current, actor.role, "IN_PROGRESS", actor, "Work resumed.");
     } else if (input.action === "on_hold") {
       updated = transition(current, actor.role, "ON_HOLD", actor, input.reason);
     } else if (input.action === "fulfill") {
@@ -49,7 +49,7 @@ export const fulfillmentService = {
       updated = { ...updated, completionDetails: input.details };
       requestStore.updateIfStatus(id, "FULFILLED", updated);
     } else {
-      if (current.status !== "PROCESSING" && current.status !== "ON_HOLD") throw new RequestServiceError("Progress can only be added after a handler accepts the request.", 400);
+      if (!["IN_PROGRESS", "PROCESSING", "ON_HOLD"].includes(current.status)) throw new RequestServiceError("Progress can only be added after a handler accepts the request.", 400);
       const now = new Date().toISOString();
       updated = { ...current, ...(input.expectedCompletionDate ? { expectedCompletionDate: input.expectedCompletionDate } : {}), updatedAt: now, activityHistory: [...current.activityHistory, event(actor.id, "PROGRESS_UPDATE", input.note)] };
       if (!requestStore.updateIfStatus(id, current.status, updated)) throw new RequestServiceError("The request changed while progress was being saved.", 409);

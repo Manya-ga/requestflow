@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { User } from "./types";
 import { userStore } from "./user-store";
 import { getSessionStore, hashSessionToken, type SessionStore } from "./session-store";
+import { getCredentialStore } from "./credential-store";
 
 export const SESSION_COOKIE_NAME = "requestflow_session";
 export const SESSION_TTL_SECONDS = 30 * 60;
@@ -51,7 +52,30 @@ export async function getSessionById(id: string | undefined, store: SessionStore
     await store.revoke(tokenHash);
     return null;
   }
-  const user = userStore.get(stored.userId);
+  let user = userStore.get(stored.userId);
+  if (process.env.NODE_ENV === "production") {
+    if (process.env.DATABASE_URL) {
+      const credential = await getCredentialStore().findById(stored.userId);
+      user = credential?.active ? userStore.addWithId(credential.id, {
+        role: credential.role,
+        name: credential.name,
+        email: credential.email,
+        departmentId: credential.departmentId,
+        active: credential.active,
+      }) : undefined;
+    }
+  } else if (!user) {
+    const credential = await getCredentialStore().findById(stored.userId);
+    if (credential?.active) {
+      user = userStore.addWithId(credential.id, {
+        role: credential.role,
+        name: credential.name,
+        email: credential.email,
+        departmentId: credential.departmentId,
+        active: credential.active,
+      });
+    }
+  }
   if (!user || user.active === false) {
     await store.revoke(tokenHash);
     return null;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDemoSession, getAuthenticatedSession, invalidateSession, SESSION_COOKIE_NAME, sessionCookie, verifyCsrf, verifyDemoCredentials } from "../src/lib/auth";
-import { getCurrentSession, listRequests, login, logout } from "../src/lib/http";
+import { demoLogin, getCurrentSession, listRequests, login, logout, signup } from "../src/lib/http";
 
 function request(cookie?: string, options: { origin?: string; csrf?: string; body?: string } = {}) {
   const headers = new Headers();
@@ -15,6 +15,20 @@ function request(cookie?: string, options: { origin?: string; csrf?: string; bod
 }
 
 describe("credential login and server-validated sessions", () => {
+  it("supports server-only demo role login and registered Creator signup", async () => {
+    const creator = await demoLogin(request(undefined, { origin: "http://localhost", body: JSON.stringify({ role: "CREATOR" }) }));
+    expect(creator.status).toBe(200);
+    expect((await creator.json()).data.user.role).toBe("CREATOR");
+    const manager = await demoLogin(request(undefined, { origin: "http://localhost", body: JSON.stringify({ role: "REVIEWER" }) }));
+    expect((await manager.json()).data.user.role).toBe("REVIEWER");
+    const admin = await demoLogin(request(undefined, { origin: "http://localhost", body: JSON.stringify({ role: "ADMIN" }) }));
+    expect((await admin.json()).data.user.role).toBe("ADMIN");
+
+    const email = `new.creator.${Date.now()}@requestflow.demo`;
+    const created = await signup(request(undefined, { origin: "http://localhost", body: JSON.stringify({ name: "New Creator", email, password: "secure-password-2026" }) }));
+    expect(created.status).toBe(201);
+    expect((await created.json()).data.user.role).toBe("CREATOR");
+  });
   it("authenticates Creator and Reviewer from server-side credential records", async () => {
     expect(verifyDemoCredentials("creator@requestflow.demo", "RequestFlowDemo2026!")?.role).toBe("CREATOR");
     expect(verifyDemoCredentials("reviewer@requestflow.demo", "RequestFlowDemo2026!")?.role).toBe("REVIEWER");

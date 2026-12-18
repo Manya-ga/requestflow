@@ -1,6 +1,8 @@
 import { z } from "zod";
 export const createRequestSchema = z.object({ title: z.string().trim().min(3, "Title must be at least 3 characters").max(120), description: z.string().trim().min(10, "Description must be at least 10 characters").max(4000), assignedManagerId: z.string().trim().min(1).max(100), departmentId: z.string().trim().min(1).max(100), category: z.string().trim().min(2).max(80).default("General"), priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).default("NORMAL") }).strict();
 export const loginSchema = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(128) }).strict();
+export const signupSchema = z.object({ name: z.string().trim().min(2).max(100), email: z.string().trim().email().max(254), password: z.string().min(10).max(128) }).strict();
+export const demoLoginSchema = z.object({ role: z.enum(["CREATOR", "REVIEWER", "ADMIN"]) }).strict();
 export const updateDraftSchema = createRequestSchema;
 export const rejectSchema = z.object({ reason: z.string().trim().min(3, "A rejection reason of at least 3 characters is required").max(1000) }).strict();
 export const messageSchema = z.object({ content: z.string().trim().min(1, "Message cannot be empty").max(4000) }).strict();

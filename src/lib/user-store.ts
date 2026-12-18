@@ -24,13 +24,16 @@ const departments = g.__requestFlowDepartments ?? (g.__requestFlowDepartments = 
 export const userStore = {
   get(id: string) { return users.get(id); },
   list() { return [...users.values()].map((user) => ({ ...user })); },
+  replaceAll(items: User[]) { users.clear(); for (const user of items) users.set(user.id, { ...user }); },
   add(input: Omit<User, "id">) { const user = { ...input, id: `user-${randomUUID()}` }; users.set(user.id, user); return user; },
+  addWithId(id: string, input: Omit<User, "id">) { const user = { ...input, id }; users.set(id, user); return user; },
   update(id: string, changes: Partial<Pick<User, "name" | "email" | "role" | "departmentId" | "active">>) { const current = users.get(id); if (!current) return undefined; const user = { ...current, ...changes }; users.set(id, user); return user; },
   clear() { users.clear(); for (const user of seededUsers) users.set(user.id, user); },
 };
 export const departmentStore = {
   get(id: string) { return departments.get(id); },
   list() { return [...departments.values()].map((department) => ({ ...department })); },
+  replaceAll(items: Department[]) { departments.clear(); for (const department of items) departments.set(department.id, { ...department }); },
   add(name: string) { const department = { id: `dept-${randomUUID()}`, name, createdAt: new Date().toISOString() }; departments.set(department.id, department); return department; },
   update(id: string, name: string) { const current = departments.get(id); if (!current) return undefined; const department = { ...current, name }; departments.set(id, department); return department; },
   clear() { departments.clear(); for (const department of seededDepartments) departments.set(department.id, department); },

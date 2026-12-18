@@ -85,7 +85,7 @@ describe("request API authorization", () => {
     expect(rejectionResponse.status).toBe(200);
     const rejectedData = (await rejectionResponse.json()).data;
     expect(rejectedData.rejectionReason).toBe("Add a cost estimate.");
-    expect(rejectedData.statusHistory.at(-1)).toMatchObject({ status: "REJECTED", changedBy: "reviewer-1" });
+    expect(rejectedData.statusHistory.at(-1)).toMatchObject({ status: "MANAGER_REJECTED", changedBy: "reviewer-1" });
     expect(typeof rejectedData.statusHistory.at(-1).changedAt).toBe("string");
     expect((await transitionRequest(await req("creator-1", {}), rejectedRequest.id, "CANCELLED")).status).toBe(200);
     expect((await transitionRequest(await req("creator-1", {}), rejectedRequest.id, "SUBMITTED")).status).toBe(400);

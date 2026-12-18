@@ -30,7 +30,7 @@ export const collaborationService = {
     if (user.role !== "ADMIN" && !["SUBMITTED", "UNDER_REVIEW", "REJECTED", "APPROVED", "PROCESSING", "ON_HOLD"].includes(request.status)) throw new RequestServiceError("Messages are available after submission while clarification is needed.", 400);
     const createdAt = new Date().toISOString();
     const message: Message = { id: randomUUID(), requestId: id, senderId: user.id, content, createdAt };
-    const updated = { ...request, messages: [...request.messages, message], updatedAt: createdAt, activityHistory: [...request.activityHistory, { id: randomUUID(), actorId: user.id, action: "MESSAGE_SENT", timestamp: createdAt }] };
+    const updated = { ...request, messages: [...request.messages, message], updatedAt: createdAt, activityHistory: [...request.activityHistory, { id: randomUUID(), actorId: user.id, action: "MESSAGE_SENT", timestamp: createdAt, details: content }] };
     if (!requestStore.updateIfStatus(id, request.status, updated)) throw new RequestServiceError("Request changed while the message was being sent. Refresh and try again.", 409);
     const recipients = new Set([request.createdBy, request.assignedManagerId, ...(request.assignedHandlerId ? [request.assignedHandlerId] : [])].filter((recipientId) => recipientId !== user.id));
     for (const recipientId of recipients) notificationStore.add({ id: randomUUID(), userId: recipientId, requestId: id, message: `${userStore.get(user.id)?.name ?? user.id} sent a message about “${request.title}”.`, createdAt });
